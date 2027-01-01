@@ -34,7 +34,9 @@ async function fetchJson(path, init) {
           const parsed = JSON.parse(init.body)
           if (parsed.result_id) resultId = parsed.result_id
         }
-      } catch (_) {}
+      } catch {
+        // Ignore malformed explain payloads and keep the default mock id.
+      }
       return MOCK_EXPLANATIONS[resultId] || MOCK_EXPLANATIONS['res-nocturne-solitude']
     }
     const activationMatch = path.match(/^\/items\/(.+)\/activation$/)
@@ -46,15 +48,6 @@ async function fetchJson(path, init) {
   }
 }
 
-function corpusUrl(filePath) {
-  if (!filePath) {
-    return null
-  }
-  const normalized = filePath.replace(/^corpus\//, '/corpus/')
-  return joinUrl(apiBase, normalized.startsWith('/') ? normalized : `/${normalized}`)
-}
-
-
 function excerptText(item) {
   return item?.excerpt_text || item?.description || ''
 }
@@ -62,6 +55,7 @@ function excerptText(item) {
 
 export default function CortexCommons() {
   const fileInputRef = useRef(null)
+  const queryGenerationRef = useRef(0)
 
   const [appState, setAppState] = useState('idle')
   const [inputValue, setInputValue] = useState('')
@@ -76,8 +70,6 @@ export default function CortexCommons() {
   const [historyItems, setHistoryItems] = useState([])
   const [errorMessage, setErrorMessage] = useState('')
   const [uploadedFiles, setUploadedFiles] = useState([])
-
-  const canSearch = inputValue.trim().length > 0
 
   const getCurrentStep = () => {
     if (appState === 'results') return 3
@@ -141,7 +133,7 @@ export default function CortexCommons() {
       const arr = payload.activations_normalized
       activationsCacheRef.current[itemId] = arr
       return arr
-    } catch (error) {
+    } catch {
       const fallback = Array.from(generateMockActivations(itemId))
       activationsCacheRef.current[itemId] = fallback
       return fallback
@@ -175,6 +167,8 @@ export default function CortexCommons() {
 
   const runDemoQuery = async (queryText = null) => {
     const textToSearch = (typeof queryText === 'string' ? queryText : inputValue || '').trim() || 'rain | jazz'
+    const generation = queryGenerationRef.current + 1
+    queryGenerationRef.current = generation
     setAppState('loading')
     setErrorMessage('')
 
@@ -189,6 +183,10 @@ export default function CortexCommons() {
           top_k: 3,
         }),
       })
+
+      if (generation !== queryGenerationRef.current) {
+        return
+      }
 
       const rawResults = payload?.results && payload.results.length > 0 ? payload.results : MOCK_QUERY_RESULT.results
 
@@ -224,6 +222,9 @@ export default function CortexCommons() {
 
       setUploadedFiles([])
     } catch (error) {
+      if (generation !== queryGenerationRef.current) {
+        return
+      }
       console.warn('Query failed, using failsafe results:', error)
       const fallbackResults = MOCK_QUERY_RESULT.results.map((row) => ({
         ...row,
@@ -247,6 +248,7 @@ export default function CortexCommons() {
 
   const handleSubmit = (overrideText = null) => {
     if (appState === 'loading') {
+      queryGenerationRef.current += 1
       setAppState('idle')
       setInputValue('')
       setErrorMessage('')
@@ -501,6 +503,7 @@ export default function CortexCommons() {
                 <div className="flex-grow grid grid-cols-12 gap-0 pt-24 pb-10">
                   <div className="col-span-12 lg:col-span-8 relative min-h-0">
                     <BrainViz
+                      key={selectedResult?.item?.id || 'brain'}
                       className="absolute inset-0 w-full h-full"
                       activations={selectedActivations}
                       regions={brainRegions}

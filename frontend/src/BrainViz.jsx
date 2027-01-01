@@ -126,6 +126,15 @@ function formatActivation(normalized) {
   return `${pct}/100`
 }
 
+function detectWebGlError() {
+  try {
+    const canvas = document.createElement('canvas')
+    return !(canvas.getContext('webgl') || canvas.getContext('experimental-webgl'))
+  } catch {
+    return true
+  }
+}
+
 export default function BrainViz({ className = '', activations = null, threshold = 0.35, regions = null }) {
   const mountRef = useRef(null)
   // Refs for live updates without rebuilding the scene
@@ -142,16 +151,19 @@ export default function BrainViz({ className = '', activations = null, threshold
   const thresholdRef = useRef(threshold)
   const hoverLockedRef = useRef(false)
 
-  activationsRef.current = activations
-  regionsRef.current = regions
-  thresholdRef.current = threshold
-
-  const [webGlError, setWebGlError] = useState(false)
+  const [webGlError, setWebGlError] = useState(detectWebGlError)
   const [hoverInfo, setHoverInfo] = useState(null) // { region, vertexIndex, pointActivation, visualStrength, x, y }
+  const [hoverLocked, setHoverLocked] = useState(false)
+
+  useEffect(() => {
+    activationsRef.current = activations
+    regionsRef.current = regions
+    thresholdRef.current = threshold
+  }, [activations, regions, threshold])
 
   useEffect(() => {
     const mount = mountRef.current
-    if (!mount) return
+    if (!mount || webGlError) return
 
     let isCancelled = false
     let renderer
@@ -159,8 +171,8 @@ export default function BrainViz({ className = '', activations = null, threshold
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'default' })
     } catch (e) {
       console.warn('WebGL initialization failed, using 2D fail-safe:', e)
-      setWebGlError(true)
-      return
+      const frame = requestAnimationFrame(() => setWebGlError(true))
+      return () => cancelAnimationFrame(frame)
     }
 
     const initW = Math.max(mount.clientWidth || 400, 100)
@@ -180,7 +192,7 @@ export default function BrainViz({ className = '', activations = null, threshold
       const pmrem = new THREE.PMREMGenerator(renderer)
       scene.environment = pmrem.fromScene(new RoomEnvironment()).texture
       pmrem.dispose()
-    } catch (e) {
+    } catch {
       scene.add(new THREE.AmbientLight(0xffffff, 1.2))
     }
 
@@ -330,6 +342,8 @@ export default function BrainViz({ className = '', activations = null, threshold
         visualStrength,
         x: clientX - rect.left,
         y: clientY - rect.top,
+        mountWidth: rect.width,
+        mountHeight: rect.height,
       }
     }
 
@@ -360,12 +374,15 @@ export default function BrainViz({ className = '', activations = null, threshold
       const info = performRaycast(event.clientX, event.clientY)
       if (!info) {
         hoverLockedRef.current = false
+        setHoverLocked(false)
         return
       }
       // Toggle: click a region to pin the tooltip; click again (or same region) to unpin.
-      hoverLockedRef.current = !hoverLockedRef.current
+      const nextLocked = !hoverLockedRef.current
+      hoverLockedRef.current = nextLocked
+      setHoverLocked(nextLocked)
       setHoverInfo(info)
-      if (controlsRef.current) controlsRef.current.autoRotate = !hoverLockedRef.current
+      if (controlsRef.current) controlsRef.current.autoRotate = !nextLocked
     }
 
     renderer.domElement.addEventListener('pointermove', onPointerMove)
@@ -416,7 +433,7 @@ export default function BrainViz({ className = '', activations = null, threshold
       cameraRef.current = null
       controlsRef.current = null
     }
-  }, [])
+  }, [webGlError])
 
   // Live repaint when activations/threshold change
   useEffect(() => {
@@ -431,19 +448,12 @@ export default function BrainViz({ className = '', activations = null, threshold
     colorAttr.needsUpdate = true
   }, [activations, threshold])
 
-  // When activations change (new item), clear any pinned hover label
-  useEffect(() => {
-    hoverLockedRef.current = false
-    setHoverInfo(null)
-    if (controlsRef.current) controlsRef.current.autoRotate = true
-  }, [activations])
-
   // Decide whether to place the tooltip to the right or left of the cursor
   // based on mount width, so it never clips off-screen.
   let tooltipStyle = null
-  if (hoverInfo && mountRef.current) {
-    const w = mountRef.current.clientWidth
-    const h = mountRef.current.clientHeight
+  if (hoverInfo && hoverInfo.mountWidth > 0 && hoverInfo.mountHeight > 0) {
+    const w = hoverInfo.mountWidth
+    const h = hoverInfo.mountHeight
     const placeLeft = hoverInfo.x > w - 300
     const placeAbove = hoverInfo.y > h - 220
     tooltipStyle = {
@@ -475,7 +485,7 @@ export default function BrainViz({ className = '', activations = null, threshold
   }
 
   return (
-    <div ref={mountRef} className={className} style={{ touchAction: 'none' }}>
+    <div ref={mountRef} className={`${className} relative`} style={{ touchAction: 'none' }}>
       {hoverInfo && hoverInfo.region && tooltipStyle && (
         <div
           className="absolute z-30 pointer-events-none w-[280px] max-w-[80%] px-4 py-3 bg-[#0b0b0b]/95 backdrop-blur-md border border-[#d7c29c]/30 rounded-sm shadow-2xl animate-in fade-in zoom-in-95 duration-150"
@@ -512,7 +522,7 @@ export default function BrainViz({ className = '', activations = null, threshold
               Raw normalized signal: {formatActivation(hoverInfo.pointActivation)}
             </p>
           )}
-          {hoverLockedRef.current && (
+          {hoverLocked && (
             <p className="mt-2 text-[9px] uppercase tracking-[0.2em] text-[#a09a92] opacity-70">
               Click again to release
             </p>
