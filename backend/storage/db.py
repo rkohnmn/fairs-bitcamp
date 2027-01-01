@@ -161,7 +161,7 @@ CREATE INDEX IF NOT EXISTS idx_run_items_status ON run_items(status);
 """
 
 
-class fairsDatabase:
+class FairsDatabase:
     """Small SQLite wrapper for metadata and artifact indexing."""
 
     def __init__(self, db_path: Path) -> None:

@@ -4,17 +4,17 @@ import json
 from pathlib import Path
 from typing import Any, Iterable
 
-from .db import CortexDatabase
+from .db import FairsDatabase
 
 
 def _to_json(value: dict[str, Any] | None) -> str:
     return json.dumps(value or {}, sort_keys=True)
 
 
-class CortexRepository:
+class FairsRepository:
     """Repository for storing item metadata plus on-disk embedding artifacts."""
 
-    def __init__(self, database: CortexDatabase) -> None:
+    def __init__(self, database: FairsDatabase) -> None:
         self.database = database
 
     def initialize(self) -> None:

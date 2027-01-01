@@ -137,7 +137,7 @@ class BackendService:
             "regions": top_regions,
             "vertex_data": self.store.vertex_payload(input_a_id, result_id) if include_vertex_data else None,
             "stats": {
-                "top_region_score": top_regions[0]["score"],
+                "top_region_score": top_regions[0]["score"] if top_regions else 0.0,
                 "all_region_scores": region_scores,
             },
         }

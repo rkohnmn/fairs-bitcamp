@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,7 @@ import numpy as np
 
 from .config import Settings, settings
 
+logger = logging.getLogger(__name__)
 
 REGION_NAMES = [
     "Visual Cortex",
@@ -36,20 +38,26 @@ REGION_DESCRIPTIONS: dict[str, str] = {
 def _load_npz(path: Path) -> dict[str, np.ndarray]:
     if not path.exists():
         return {}
-    payload = np.load(path, allow_pickle=False)
-    return {key: payload[key] for key in payload.files}
+    with np.load(path, allow_pickle=False) as payload:
+        return {key: np.array(payload[key]) for key in payload.files}
 
 
 def _load_parcellation(path: Path, total_vertices: int = 20484) -> dict[str, slice]:
     if not path.exists():
         return _vertex_slices(total_vertices=total_vertices)
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    output: dict[str, slice] = {}
-    for region_name, bounds in payload.items():
-        start = int(bounds["start"])
-        stop = int(bounds["stop"])
-        output[region_name] = slice(start, stop)
-    return output
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        output: dict[str, slice] = {}
+        for region_name, bounds in payload.items():
+            start = int(bounds["start"])
+            stop = int(bounds["stop"])
+            output[str(region_name)] = slice(start, stop)
+        if not output:
+            return _vertex_slices(total_vertices=total_vertices)
+        return output
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError, AttributeError):
+        logger.warning("Failed to parse parcellation file %s; using default vertex slices.", path)
+        return _vertex_slices(total_vertices=total_vertices)
 
 
 def _vertex_slices(total_vertices: int = 20484) -> dict[str, slice]:
@@ -64,6 +72,15 @@ def _vertex_slices(total_vertices: int = 20484) -> dict[str, slice]:
     return output
 
 
+def as_time_vertex_matrix(raw: np.ndarray) -> np.ndarray:
+    array = np.asarray(raw)
+    if array.ndim == 1:
+        return array.reshape(1, -1)
+    if array.ndim != 2:
+        raise ValueError(f"Expected a 1D or 2D activation array, got shape {array.shape}.")
+    return array
+
+
 @dataclass
 class ItemRecord:
     raw: dict[str, Any]
@@ -75,6 +92,10 @@ class ItemRecord:
     @property
     def tags(self) -> list[str]:
         return list(self.raw.get("tags", []))
+
+    @property
+    def is_reference_anchor(self) -> bool:
+        return bool(self.raw.get("is_reference_anchor", False))
 
     def to_public_dict(self) -> dict[str, Any]:
         return dict(self.raw)
@@ -96,8 +117,18 @@ class DataStore:
         )
 
     def _load_items(self, path: Path) -> list[ItemRecord]:
+        if not path.exists():
+            logger.warning("Items catalog not found at %s; starting with an empty catalog.", path)
+            return []
         payload = json.loads(path.read_text(encoding="utf-8"))
-        return [ItemRecord(raw=item) for item in payload]
+        if not isinstance(payload, list):
+            raise ValueError(f"Items catalog at {path} must be a JSON array.")
+        records: list[ItemRecord] = []
+        for index, item in enumerate(payload):
+            if not isinstance(item, dict) or "id" not in item:
+                raise ValueError(f"Items catalog entry {index} is missing a required 'id' field.")
+            records.append(ItemRecord(raw=item))
+        return records
 
     def require_item(self, item_id: str) -> ItemRecord:
         try:
@@ -119,7 +150,7 @@ class DataStore:
 
     def require_raw_neural(self, item_id: str) -> np.ndarray:
         try:
-            return self.raw_neural_embeddings[item_id]
+            return as_time_vertex_matrix(self.raw_neural_embeddings[item_id])
         except KeyError as exc:
             raise KeyError(f"Missing raw neural embedding for item: {item_id}") from exc
 
@@ -132,7 +163,7 @@ class DataStore:
 
     def list_public_items(self) -> list[dict[str, Any]]:
         items = [self.get_public_item(item.id) for item in self.items]
-        return sorted(items, key=lambda item: item["title"])
+        return sorted(items, key=lambda item: str(item.get("title") or item.get("id") or ""))
 
     def get_health_summary(self) -> dict[str, int | str]:
         return {
@@ -215,9 +246,9 @@ class DataStore:
             "stats": {
                 "vertex_count": int(mean.shape[0]),
                 "time_windows": int(raw.shape[0]),
-                "mean_min": float(mean.min()),
-                "mean_max": float(mean.max()),
-                "mean_abs_mean": float(magnitude.mean()),
+                "mean_min": float(mean.min()) if mean.size else 0.0,
+                "mean_max": float(mean.max()) if mean.size else 0.0,
+                "mean_abs_mean": float(magnitude.mean()) if magnitude.size else 0.0,
                 "clip_low": lo,
                 "clip_high": hi,
             },

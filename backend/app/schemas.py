@@ -31,7 +31,7 @@ class QueryRequest(BaseModel):
     input_a_id: str = Field(description="Item id used for the neural axis.")
     input_b_id: str = Field(description="Item id used for the content axis.")
     candidate_ids: list[str] | None = Field(default=None, description="Optional candidate pool restriction.")
-    top_k: int | None = Field(default=None, ge=1, le=12)
+    top_k: int | None = Field(default=None, ge=1)
     alpha: float | None = Field(default=None, ge=0.0, le=1.0)
     beta: float | None = Field(default=None, ge=0.0, le=1.0)
     gamma: float | None = Field(default=None, ge=0.0, le=1.0)

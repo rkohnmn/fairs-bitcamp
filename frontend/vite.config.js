@@ -13,6 +13,7 @@ export default defineConfig({
       '/demo-queries': 'http://127.0.0.1:8011',
       '/query': 'http://127.0.0.1:8011',
       '/explain': 'http://127.0.0.1:8011',
+      '/brain': 'http://127.0.0.1:8011',
       '/corpus': 'http://127.0.0.1:8011',
     },
   },
