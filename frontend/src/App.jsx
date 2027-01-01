@@ -383,7 +383,7 @@ export default function CortexCommons() {
       </div>
 
       {isHistoryOpen && <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[55]" onClick={() => setIsHistoryOpen(false)} />}
-      <div className={`fixed inset-0 pointer-events-none flex items-center justify-center z-0 transition-opacity duration-500 ${appState === 'results' ? 'opacity-0' : 'opacity-100'}`}>
+      <div className={`fixed inset-0 pointer-events-none flex items-center justify-center z-10 transition-opacity duration-500 ${appState === 'results' ? 'opacity-0' : 'opacity-100'}`}>
         <div className="relative flex flex-col items-center justify-center">
           <Brain
             className={`transition-all duration-1000 ease-in-out ${
